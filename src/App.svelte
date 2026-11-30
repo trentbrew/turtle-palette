@@ -401,6 +401,19 @@
         {/each}
       </select>
 
+      <button
+        type="button"
+        class="toolbar-btn"
+        onclick={() =>
+          window.open(
+            `http://127.0.0.1:19557/?palette=${encodePaletteHash(doc.swatches)}`,
+            "_blank",
+            "noopener",
+          )}
+        title="Search Turtle Moodboard by this palette"
+      >
+        Moodboard ↗
+      </button>
       <button type="button" class="toolbar-btn" onclick={() => (exportOpen = true)}>
         Import / Export
       </button>
