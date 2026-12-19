@@ -79,20 +79,73 @@ function docToHubAttrs(doc: StyleGuideDoc): Record<string, unknown> {
   }
 }
 
-function hubEntityToDoc(entity: { id: string; attributes?: Record<string, unknown>; attrs?: Record<string, unknown> }): StyleGuideDoc | null {
-  const attrs = (entity.attributes ?? entity.attrs ?? {}) as Record<string, unknown>
+/** Parse a hub attribute that may already be a value or a JSON-encoded string. */
+function asJson<T>(value: unknown): T | undefined {
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T
+    } catch {
+      return undefined
+    }
+  }
+  return value as T | undefined
+}
+
+/**
+ * One entity from `GET /entities`.
+ *
+ * The hub returns `{ data: [...], total, limit, offset }` and projects every
+ * stored fact onto the entity root (`src/schema/entity-projection.ts` in
+ * `trentbrew/trellis`), so attributes arrive flat. Hand-written fixtures and
+ * nested payloads use `{ entities: [...] }` with an `attributes` object instead,
+ * so both layouts are accepted.
+ */
+export interface HubEntity {
+  id: string
+  type?: string
+  attributes?: Record<string, unknown>
+  attrs?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+const ENTITY_META_KEYS = new Set(["id", "type", "attributes", "attrs", "createdAt", "updatedAt"])
+
+export function hubEntityList(body: unknown): HubEntity[] {
+  if (!body || typeof body !== "object") return []
+  const rec = body as Record<string, unknown>
+  const list = Array.isArray(rec.data) ? rec.data : Array.isArray(rec.entities) ? rec.entities : []
+  return list.filter(
+    (e): e is HubEntity => !!e && typeof e === "object" && typeof (e as HubEntity).id === "string",
+  )
+}
+
+export function hubEntityAttrs(entity: HubEntity): Record<string, unknown> {
+  const nested = (entity.attributes ?? entity.attrs ?? {}) as Record<string, unknown>
+  const flat: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(entity)) {
+    if (ENTITY_META_KEYS.has(key)) continue
+    flat[key] = value
+  }
+  return { ...nested, ...flat }
+}
+
+function hubEntityToDoc(entity: HubEntity): StyleGuideDoc | null {
+  const attrs = hubEntityAttrs(entity)
   if (attrs.archived === true) return null
-  if (!Array.isArray(attrs.swatches)) return null
+  const swatches = asJson<unknown>(attrs.swatches)
+  if (!Array.isArray(swatches)) return null
+  const tags = asJson<unknown>(attrs.tags)
+  const typography = asJson<Record<string, unknown>>(attrs.typography)
   return {
     id: entity.id,
     name: typeof attrs.name === "string" ? attrs.name : entity.id.replace(/^styleguide:/, ""),
     direction: typeof attrs.direction === "string" ? attrs.direction : "",
-    tags: Array.isArray(attrs.tags) ? attrs.tags.filter((t): t is string => typeof t === "string") : [],
+    tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [],
     harmony: typeof attrs.harmony === "string" ? (attrs.harmony as StyleGuideDoc["harmony"]) : "editorial",
-    swatches: attrs.swatches as StyleGuideDoc["swatches"],
+    swatches: swatches as StyleGuideDoc["swatches"],
     typography:
-      attrs.typography && typeof attrs.typography === "object"
-        ? (attrs.typography as StyleGuideDoc["typography"])
+      typography && typeof typography === "object"
+        ? (typography as unknown as StyleGuideDoc["typography"])
         : {
             displayFont: "Instrument Serif, Georgia, serif",
             bodyFont: "Inter, system-ui, sans-serif",
@@ -148,10 +201,8 @@ export class StyleGuideStore {
         })
         if (res.ok) {
           hubConnected = true
-          const body = (await res.json()) as {
-            entities?: Array<{ id: string; attributes?: Record<string, unknown>; attrs?: Record<string, unknown> }>
-          }
-          for (const ent of body.entities ?? []) {
+          const body = await res.json()
+          for (const ent of hubEntityList(body)) {
             const doc = hubEntityToDoc(ent)
             if (doc) merged.set(doc.id, doc)
           }
