@@ -21,6 +21,18 @@ afterEach(() => {
   }
 })
 
+/** `GET /entities` as the hub answers it: a `data` page with facts projected flat. */
+function hubListResponse(
+  matching: Array<{ id: string; type: string; attributes: Record<string, unknown> }>,
+) {
+  return Response.json({
+    data: matching.map((e) => ({ id: e.id, type: e.type, ...e.attributes })),
+    total: matching.length,
+    limit: 100,
+    offset: 0,
+  })
+}
+
 function makeDoc(id = "styleguide:test-brand"): StyleGuideDoc {
   return {
     id,
@@ -59,7 +71,7 @@ describe("StyleGuideStore and HTTP server", () => {
       const url = new URL(String(input))
       const method = init?.method ?? "GET"
       if (url.pathname === "/entities" && method === "GET") {
-        return Response.json({ entities: [...entities.values()] })
+        return hubListResponse([...entities.values()])
       }
       if (url.pathname.startsWith("/entities/") && method === "PUT") {
         const id = decodeURIComponent(url.pathname.slice("/entities/".length))
@@ -101,5 +113,28 @@ describe("StyleGuideStore and HTTP server", () => {
     expect(body.ok).toBe(true)
     expect(body.hubConnected).toBe(true)
     expect(body.docs.map((d) => d.id)).toContain("styleguide:studio-x")
+  })
+
+  test("lists a guide that exists only on the hub (data page, flat attributes)", async () => {
+    const doc = makeDoc("styleguide:hub-only")
+    const { id, ...attrs } = doc
+    const fakeFetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === "/entities" && (init?.method ?? "GET") === "GET") {
+        return hubListResponse([{ id, type: "StyleGuide", attributes: attrs }])
+      }
+      return new Response("not found", { status: 404 })
+    }) as typeof fetch
+
+    const store = new StyleGuideStore({
+      storePath: makeTempStorePath(),
+      hub: { url: "http://127.0.0.1:4310" },
+      fetchImpl: fakeFetch,
+    })
+
+    const listed = await store.list()
+    expect(listed.hubConnected).toBe(true)
+    expect(listed.docs.map((d) => d.id)).toEqual(["styleguide:hub-only"])
+    expect(listed.docs[0]!.swatches.length).toBeGreaterThan(0)
   })
 })

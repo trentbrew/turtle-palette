@@ -6,6 +6,7 @@
   "description": "Coolors-style interactive palette & art-direction style guide studio for TurtleOS and Trellis",
   "scripts": {
     "dev": "vite",
+    "dev:api": "TURTLE_PALETTE_PORT=19559 bun run src/server.ts",
     "build": "vite build",
     "server": "bun run src/server.ts",
     "check": "tsc --noEmit",

@@ -17,8 +17,13 @@ A Coolors-style interactive color palette, art-direction, and style-guide studio
 ```bash
 bun install
 bun run dev      # Vite dev server on http://127.0.0.1:19556
+bun run dev:api  # Bun API server on 127.0.0.1:19559 (proxied by `dev`)
 bun run build    # Production build into dist/
 bun run server   # Serve dist/ and /api/styleguides on 127.0.0.1:19556
 bun run check    # TypeScript check
 bun test         # Run test suite
 ```
+
+`bun run dev` alone serves the UI without persistence; run `bun run dev:api` in a
+second terminal for saving to the hub or the local store. Point the proxy
+elsewhere with `TURTLE_PALETTE_API_URL`.
